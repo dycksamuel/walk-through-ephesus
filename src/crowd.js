@@ -118,7 +118,7 @@ export function createRiotCrowd(scene) {
     else { const a = (r() - 0.5) * Math.PI * 0.9, rad = 13.4 + r() * 6.4; x = -10 + Math.cos(a) * rad; z = Math.sin(a) * rad; }
     const s = { tx: x, tz: z, ty: heightAt(x, z), phase: r() * 6.28, size: 0.9 + r() * 0.18, tface: 270 + (r() - 0.5) * 50, lane: (r() - 0.5) * 15, along: r() };
     if (i > 3 && i < 24) {   // workshop: a knot of craftsmen in front of Demetrius
-      const a = (r() - 0.5) * 2.3, rad = 2.2 + r() * 2.6; s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
+      const a = (r() < 0.5 ? -1 : 1) * (0.6 + r() * 0.75), rad = 2.2 + r() * 2.6;   // to either side, leaving a gap so he can be seen s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
     }
     spots.push(s);
   }

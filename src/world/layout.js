@@ -181,10 +181,10 @@ export const STRUCTURES = [
   // --- outside the walls ---
   { kind: 'temple', id: 'artemision', x: 330, z: -132, w: 96, d: 46, h: 17, cols: [21, 8], double: true, steps: 3, front: 'w', grand: true },
   { kind: 'altar',  id: 'altar', x: 266, z: -132, w: 10, d: 22, h: 4 },
-  { kind: 'tomb', x: 296, z: 112, w: 4, d: 4, h: 4 },
+  { kind: 'tomb', x: 289.6, z: 109.2, w: 4, d: 4, h: 4 },
   { kind: 'tomb', x: 318, z: 60,  w: 4, d: 5, h: 5 },
   { kind: 'tomb', x: 300, z: 0,   w: 4, d: 4, h: 3.5 },
-  { kind: 'tomb', x: 296, z: -62, w: 5, d: 4, h: 4.5 },
+  { kind: 'tomb', x: 302.4, z: -64.9, w: 5, d: 4, h: 4.5 },
 ];
 
 // Blocks of ordinary houses and shops, filled in automatically. gap = lanes between houses.
@@ -249,7 +249,7 @@ export const PLAQUES = [
   { id: 'stateAgora', x: 118, z: 184 }, { id: 'agoraTemple', x: 138, z: 189 }, { id: 'basilica', x: 136, z: 152 },
   { id: 'prytaneion', x: 124, z: 133.5 }, { id: 'precinct', x: 141, z: 133.5 }, { id: 'council', x: 172, z: 133.5, imagined: true },
   { id: 'magnesianGate', x: 239, z: 164 }, { id: 'cityWalls', x: 241, z: 181 }, { id: 'sacredRoad', x: 284, z: 142 },
-  { id: 'tombs', x: 292.5, z: 110 }, { id: 'artemisAltar', x: 257, z: -119 }, { id: 'artemision', x: 277, z: -116 },
+  { id: 'tombs', x: 293.6, z: 113.4 }, { id: 'artemisAltar', x: 257, z: -119 }, { id: 'artemision', x: 277, z: -116 },
 ];
 
 // Small scenery, placed by hand. Trees elsewhere are scattered automatically.
@@ -291,11 +291,11 @@ export const RIOT_NEEDS = 5;      // fragments needed before the riot scene unlo
 // Background townspeople walk back and forth along these routes (lists of points).
 export const ROUTES = [
   [[-166, 2], [-50, 2]], [[-160, -3], [-48, -3]], [[-36, 22], [-36, 122]], [[-32, 30], [-32, 118]],
-  [[-20, 144], [10, 154], [50, 166], [98, 172]], [[-18, 141], [12, 150], [52, 162], [100, 168]],
-  [[-126, 44], [-60, 44], [-60, 106], [-126, 106], [-126, 44]], [[-118, 64], [-66, 64], [-66, 98], [-118, 98], [-118, 64]],
-  [[108, 158], [196, 158], [196, 198], [108, 198], [108, 158]], [[206, 172], [244, 172]],
+  [[-20, 144], [10, 154], [50, 166], [98, 172]], [[-16, 145], [12, 155.5], [52, 167], [98, 173.5]],
+  [[-126, 44], [-60, 44], [-60, 106], [-126, 106], [-126, 44]], [[-120, 64], [-62, 64], [-62, 98], [-120, 98], [-120, 64]],
+  [[116, 166], [188, 166], [188, 190], [116, 190], [116, 166]], [[206, 172], [244, 172]],
   [[250, 170], [282, 150], [304, 100], [310, 30], [306, -40], [286, -84], [264, -108]],
-  [[-182, -40], [-182, 40]], [[-70, 140], [-24, 140]], [[-42, -24], [-44, -70]],
+  [[-186, -40], [-186, 40]], [[-70, 140], [-24, 140]], [[-42, -24], [-44, -70]],
 ];
 // People standing about: [x, z, facing]
 export const STANDERS = [

@@ -68,7 +68,7 @@ export function createStory(game, content) {
 
   // ---------- small helpers for panels ----------
   let openPanel = null, afterClose = null;
-  function show(id) { openPanel = id; $(id).hidden = false; game.lock(); const sh = $(id).querySelector('.sheet'); if (sh) sh.scrollTop = 0; }
+  function show(id) { game.guardClicks(); openPanel = id; $(id).hidden = false; game.lock(); const sh = $(id).querySelector('.sheet'); if (sh) sh.scrollTop = 0; }
   function hide() { if (!openPanel) return; $(openPanel).hidden = true; openPanel = null; game.unlock(); const fn = afterClose; afterClose = null; if (fn) fn(); }
   const countLine = () => text.fragmentCount.replace('{found}', state.leader ? total : state.found.size).replace('{total}', total);
   function updateButtons() { $('journalBtn').textContent = `${text.journal} ${state.leader ? total : state.found.size}/${total}`; }
@@ -194,11 +194,7 @@ export function createStory(game, content) {
   game.press($('menuBtn'), () => { if (!game.isLocked()) { buildMenu(); show('menuPanel'); } });
 
   // tapping the dimmed area outside a panel closes it; Escape too
-  for (const id of ['foundPanel', 'invitePanel', 'journalPanel', 'menuPanel']) {
-    let openedAt = 0;
-    new MutationObserver(() => { if (!$(id).hidden) openedAt = performance.now(); }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
-    $(id).addEventListener('click', (e) => { if (e.target === $(id) && performance.now() - openedAt > 450) hide(); });
-  }
+  for (const id of ['foundPanel', 'invitePanel', 'journalPanel', 'menuPanel']) game.closeOnBackdrop($(id), hide);
   game.keyHook = (e) => {
     if (riotOn) { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'ArrowRight') { e.preventDefault(); nextStep(); } return true; }
     if (openPanel) { if (e.code === 'Escape') hide(); return true; }
@@ -225,7 +221,9 @@ export function createStory(game, content) {
     // how many steps of this same scene came before this one (the crowd's mood shifts within a scene)
     let k = 0; for (let i = stepIndex - 1; i >= 0 && riot.steps[i].scene === step.scene; i--) k++;
     targetEnergy = st.energy[Math.min(k, st.energy.length - 1)];
-    if (k === 0) { game.teleport(st.at[0], st.at[1], st.at[2]); player.pitch = st.pitch || 0; }
+    // on an upright phone the text panel covers the lower half of the screen, so look further down at the crowd
+    const portrait = window.innerHeight > window.innerWidth;
+    if (k === 0) { game.teleport(st.at[0], st.at[1], st.at[2]); player.pitch = (st.pitch || 0) - (portrait ? (st.layout === 'theatre' ? 16 : 7) : 0); }
     crowd.setLayout(st.layout, !!st.speaker);
     const chanting = !!st.chant || (step.scene === 'workshop' && k === 2) || step.scene === 'alexander';
     audio.chant(chanting);
@@ -246,7 +244,8 @@ export function createStory(game, content) {
     stepIndex++;
     if (stepIndex < riot.steps.length) { showStep(); return; }
     if (stepIndex === riot.steps.length) {   // the closing words
-      targetEnergy = 0; audio.chant(false); $('riotChant').hidden = true;
+      targetEnergy = 0; audio.chant(false); $('riotChant').hidden = true; crowd.show(false);   // the theatre empties
+      $('riotTitle').textContent = riot.title;
       $('riotNarration').textContent = riot.closing; $('riotNarration').hidden = false;
       $('riotVerses').hidden = true; $('riotRef').hidden = true; $('riotNext').textContent = text.keepWalking; $('riotSkip').hidden = true;
       return;

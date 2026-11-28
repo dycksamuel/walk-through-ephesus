@@ -177,3 +177,6 @@ body.bigText .sheet.wide { width: min(1100px, 100%); }
 #foundPanel .btnRow, #invitePanel .btnRow { position: sticky; bottom: calc(-18px - var(--safe-b)); margin: 12px -18px calc(-18px - var(--safe-b));
   padding: 10px 18px calc(18px + var(--safe-b)); background: var(--paper); }
 @media print { #printArea sup, #printArea h3, #printArea .placeLine, #printArea .muted { color: #000 !important; opacity: 1; } }
+
+/* the compass is hidden too during the riot scene */
+body.riot #compass { display: none !important; }

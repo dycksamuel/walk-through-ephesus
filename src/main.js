@@ -128,7 +128,19 @@ async function boot() {
     el.addEventListener('pointercancel', () => { down = false; });
     el.addEventListener('click', (e) => { if (e.detail === 0) fn(); });   // keyboard activation
   }
+  // When a tap opens a panel, the phone sends a "click" a moment later, aimed at whatever is now under
+  // the finger: often the new panel's Close button or first reply. That stray click is ignored: a click
+  // only counts if the finger (or mouse button) went down after the panel opened.
+  let lastDown = 0, guardSince = 0;
+  document.addEventListener('pointerdown', () => { lastDown = performance.now(); }, true);
+  document.addEventListener('click', (e) => {
+    if (guardSince && e.detail !== 0 && lastDown < guardSince) { e.stopPropagation(); e.preventDefault(); }
+    guardSince = 0;
+  }, true);
+  const guardClicks = () => { guardSince = performance.now(); };
+
   const openMap = () => {
+    guardClicks();
     map.layoutBig(); $('mapLegend').innerHTML = map.legendHTML(); map.drawBig(player);
     $('mapPanel').hidden = false; panelOpen = true; controls.enabled = false;
     $('mapPanel').scrollTop = 0; $('mapSheet').scrollTop = 0; $('mapClose').focus();
@@ -136,7 +148,14 @@ async function boot() {
   const closeMap = () => { $('mapPanel').hidden = true; panelOpen = false; controls.enabled = true; canvas.focus(); };
   press($('mapBtn'), openMap);
   $('mapClose').addEventListener('click', closeMap);
-  $('mapPanel').addEventListener('click', (e) => { if (e.target === $('mapPanel')) closeMap(); });
+  // Tapping the dimmed area around a panel closes it, but only if the tap both started and ended there.
+  // (Phones send a late "click" after the tap that opened the panel; this ignores it.)
+  function closeOnBackdrop(panel, close) {
+    let downHere = false;
+    panel.addEventListener('pointerdown', (e) => { downHere = e.target === panel; });
+    panel.addEventListener('click', (e) => { if (e.target === panel && downHere) close(); downHere = false; });
+  }
+  closeOnBackdrop($('mapPanel'), closeMap);
   window.addEventListener('keydown', (e) => {
     if ($('startPanel').hidden === false) return;
     if (e.repeat) return;
@@ -181,6 +200,7 @@ async function boot() {
   let near = null;   // the plaque or person close enough to use: { kind, obj }
   let hintShown = !!save.hinted, talkHintShown = !!save.hintedTalk, hintTimer = 0;
   function openPlaque(p) {
+    guardClicks();
     const info = names[p.id] || {};
     $('cardTitle').textContent = info.name || p.id;
     $('cardBadge').hidden = !p.imagined;
@@ -197,7 +217,7 @@ async function boot() {
   function closePlaque() { $('cardPanel').hidden = true; panelOpen = false; controls.enabled = true; canvas.focus(); $('actionBtn').hidden = !near; }
   $('cardClose').addEventListener('click', closePlaque);
   // (the short delay stops the same tap that opened the card from also closing it)
-  $('cardPanel').addEventListener('click', (e) => { if (e.target === $('cardPanel') && performance.now() - cardOpenedAt > 450) closePlaque(); });
+  closeOnBackdrop($('cardPanel'), closePlaque);
   const openNear = () => { if (!near) return; if (near.kind === 'extra') near.obj.open(); else if (near.kind === 'person') openTalk(near.obj); else openPlaque(near.obj); };
   press($('actionBtn'), openNear);
 
@@ -223,6 +243,7 @@ async function boot() {
     if (box.firstChild) box.firstChild.focus({ preventScroll: true });
   }
   function openTalk(person) {
+    guardClicks();
     const c = talks[person.talk];
     if (!c) return;
     talking = c; cardOpenedAt = performance.now();
@@ -246,7 +267,7 @@ async function boot() {
   }
   function closeTalk() { $('talkPanel').hidden = true; talking = null; panelOpen = false; controls.enabled = true; canvas.focus(); $('actionBtn').hidden = !near; }
   $('talkClose').addEventListener('click', closeTalk);
-  $('talkPanel').addEventListener('click', (e) => { if (e.target === $('talkPanel') && performance.now() - cardOpenedAt > 450) closeTalk(); });
+  closeOnBackdrop($('talkPanel'), closeTalk);
 
   function showHint(msg, ms = 6000) {
     $('hint').textContent = msg; $('hint').hidden = false;
@@ -301,7 +322,7 @@ async function boot() {
   // ----- sound, background life, and the story (fragments, journal, menu, riot) -----
   const audio = createAudio(), ambient = createAmbient(scene);
   const game = {
-    $, text, names, scene, camera, player, controls, canvas, world, folk, audio, ambient, touchDevice, press, params, loadSave, writeSave, showHint,
+    $, text, names, scene, camera, player, controls, canvas, world, folk, audio, ambient, touchDevice, press, closeOnBackdrop, guardClicks, params, loadSave, writeSave, showHint,
     extraTargets: [], frameHooks: [], startHooks: [], keyHook: null, sceneOn: false, riotLevel: 0,
     teleport: (x, z, face) => teleport(x, z, face),
     lock() { panelOpen = true; controls.enabled = false; $('actionBtn').hidden = true; $('hint').hidden = true; },
@@ -357,7 +378,7 @@ async function boot() {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const realDt = (now - last) / 1000, dt = Math.min(0.1, realDt); last = now;
 
     controls.update();
     const look = controls.takeLook();
@@ -404,7 +425,7 @@ async function boot() {
     if (!$('hud').hidden) { drawCompass(); map.drawMini(player); updatePlace(); if (!panelOpen && !game.sceneOn) updateNear(); }
 
     // frame-rate watch: if the device struggles, quietly lower the picture sharpness
-    frames++; fpsTime += dt;
+    frames++; fpsTime += realDt;   // real time, so a very slow device is noticed quickly
     if (fpsTime >= 1) {
       fps = frames / fpsTime; frames = 0; fpsTime = 0;
       if (showFps) $('fps').textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · x${pixelRatio.toFixed(2)}`;
