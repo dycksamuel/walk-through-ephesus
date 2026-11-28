@@ -4,7 +4,7 @@ An explorable 3D Ephesus as it stood in the apostle Paul's day (Acts 19–20, ab
 
 **Play it:** https://dycksamuel.github.io/walk-through-ephesus/
 
-It runs in any modern web browser on a phone, tablet, laptop or projector. Nothing to install, no accounts, no ads, nothing is tracked or sent anywhere. Progress is saved only on the device being used.
+It runs in any modern web browser on a phone, tablet, laptop or projector. On slower phones it quietly lowers the picture sharpness and turns off shadows to keep things smooth. Nothing to install, no accounts, no ads, nothing is tracked or sent anywhere. Progress is saved only on the device being used.
 
 ## How to play
 
@@ -84,6 +84,7 @@ Then open http://localhost:8000 in a browser.
 - `PLAN.md`: the plan, map sketch, and the decisions behind the game.
 - `docs/history-notes.md`: the historian's reviews: what is known, what is reconstructed, what is invented, with sources.
 - `CREDITS.md`: the libraries and texts used, and their licences.
+- `textures/`: the ten CC0 surface photos (stone, plaster, roof tiles and so on), with a sharper set in `textures/hd/` for laptops and projectors. Phones load the small set (about 0.5 MB).
 - `src/`: the game code. `src/world/layout.js` is the city plan as data (where every building, person and scroll stands).
 - `.github/workflows/deploy.yml`: publishes the site to GitHub Pages whenever the main branch changes.
 - `.claude/agents/`: the historian, scripture-writer and playtester helpers used to build and check the game.

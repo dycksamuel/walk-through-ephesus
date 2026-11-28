@@ -1,6 +1,7 @@
 // Starts the game: loads the text files, builds the city, then runs the walk-around loop.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, resolveCollisions, sightBlocked } from './world/build.js';
+import { loadSurfaces } from './world/materials.js';
 import { heightAt, terrainAt, onSeats, PLACES, PLAQUES, START } from './world/layout.js';
 import { createControls } from './controls.js';
 import { createMap } from './ui/map.js';
@@ -11,7 +12,7 @@ import { createAudio } from './audio.js';
 import { createAmbient } from './crowd.js';
 
 const $ = (id) => document.getElementById(id);
-const EYE = 1.65, WALK = 8, JOG = 14, SKY = 0xd7e3ea;
+const EYE = 1.65, WALK = 8, JOG = 14, SKY = 0xd3dde3;
 const params = new URLSearchParams(location.search);
 
 async function loadJSON(path) {
@@ -52,16 +53,31 @@ async function boot() {
   }
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   renderer.setPixelRatio(pixelRatio);
+  // film-like colour response: bright sunlight without washed-out whites
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  // Phones get smaller photos and softer-edged but cheaper shadows; bigger screens get the sharp set.
+  const sharp = !touchDevice || Math.max(window.innerWidth, window.innerHeight) >= 1000;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = sharp ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;           // redrawn a few times a second, not every frame
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 140, 640);
+  scene.fog = new THREE.Fog(SKY, 120, 700);       // a light summer haze over the distance
   const camera = new THREE.PerspectiveCamera(70, 1, 0.3, 900);
   camera.rotation.order = 'YXZ';
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x9c8f78, 1.5));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
-  sun.position.set(-0.5, 1, 0.35); scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x8a7458, 1.25));
+  // the sun, high in the south-west, casting shadows in a square around the player
+  const sun = new THREE.DirectionalLight(0xfff0d4, 3.1);
+  const SUN_DIR = new THREE.Vector3(-0.55, 1, 0.45).normalize();
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(sharp ? 2048 : 1024, sharp ? 2048 : 1024);
+  Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 420 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4;
+  scene.add(sun, sun.target);
 
-  const world = buildWorld(scene);
+  const surfaces = await loadSurfaces(sharp);
+  const world = buildWorld(scene, surfaces);
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -331,7 +347,7 @@ async function boot() {
   // ----- main loop -----
   const showFps = params.has('fps');
   $('fps').hidden = !showFps;
-  let last = performance.now(), frames = 0, fpsTime = 0, fps = 60, slowFor = 0, saveTimer = 0, eyeY = player.y + EYE;
+  let shadowTick = 0, last = performance.now(), frames = 0, fpsTime = 0, fps = 60, slowFor = 0, saveTimer = 0, eyeY = player.y + EYE;
 
   function teleport(x, z, face) {
     player.x = x; player.z = z; if (face !== undefined) player.face = face;
@@ -372,6 +388,12 @@ async function boot() {
     camera.rotation.set(player.pitch * Math.PI / 180, -player.face * Math.PI / 180, 0);
 
     world.sky.position.set(player.x, 0, player.z);
+    // keep the sun's shadow square centred on the player (snapped to a grid so edges don't shimmer)
+    if (sun.castShadow && ++shadowTick % 3 === 0) {
+      const gx = Math.round(player.x / 4) * 4, gz = Math.round(player.z / 4) * 4;
+      sun.target.position.set(gx, 0, gz); sun.position.set(gx + SUN_DIR.x * 200, SUN_DIR.y * 200, gz + SUN_DIR.z * 200);
+      sun.target.updateMatrixWorld(); renderer.shadowMap.needsUpdate = true;
+    }
     animateMarkers(now / 1000);
     folk.update(player, now / 1000, dt);
     ambient.update(now / 1000, dt);
@@ -387,8 +409,11 @@ async function boot() {
       fps = frames / fpsTime; frames = 0; fpsTime = 0;
       if (showFps) $('fps').textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · x${pixelRatio.toFixed(2)}`;
       slowFor = fps < 27 ? slowFor + 1 : 0;
-      if (slowFor >= 3 && pixelRatio > 0.75 && !document.hidden) {
-        pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); slowFor = 0;
+      if (slowFor >= 3 && !document.hidden && !params.has('hq')) {   // ?hq=1 turns this off (for screenshots)
+        if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+        else if (sun.castShadow) { sun.castShadow = false; }          // then give up shadows
+        else if (pixelRatio > 0.75) { pixelRatio = 0.75; renderer.setPixelRatio(pixelRatio); resize(); }
+        slowFor = 0;
       }
     }
     saveTimer += dt;
@@ -409,7 +434,7 @@ async function boot() {
     player, places: PLACES, plaques: PLAQUES, people: folk.people, teleport, story,
     talkTo: (id) => { const q = folk.people.find((x) => x.id === id); if (q) openTalk(q); return !!q; }, openPlaque: (id) => { const p = PLAQUES.find((q) => q.id === id); if (p) openPlaque(p); return !!p; },
     goTo(id) { const p = PLACES.find((q) => q.id === id); if (p) teleport(p.spawn[0], p.spawn[1], p.face); return !!p; },
-    stats: () => ({ fps, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, colliders: world.colliders.length, pixelRatio }),
+    stats: () => ({ shadows: sun.castShadow, sharp, surfaces: !!surfaces, fps, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, colliders: world.colliders.length, pixelRatio }),
   };
 }
 
