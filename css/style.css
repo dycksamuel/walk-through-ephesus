@@ -170,3 +170,10 @@ body.bigText .sheet.wide { width: min(1100px, 100%); }
 #riotSheet .btnRow { position: sticky; bottom: calc(-14px - var(--safe-b)); margin: 8px -16px calc(-14px - var(--safe-b)); padding: 10px 16px calc(14px + var(--safe-b));
   background: rgba(246, 239, 224, .98); }
 @media (max-width: 640px) { #riotSheet { max-height: 56vh; } #riotSheet .verses { font-size: 16px; } #riotChant { margin-bottom: 2vh; } }
+
+/* small phones: keep the Journal and Menu buttons clear of the mini-map */
+@media (max-width: 380px) { .pill { min-height: 36px; padding: 4px 10px; font-size: 13px; } }
+/* found and invite panels: buttons stay on screen with larger text on short screens */
+#foundPanel .btnRow, #invitePanel .btnRow { position: sticky; bottom: calc(-18px - var(--safe-b)); margin: 12px -18px calc(-18px - var(--safe-b));
+  padding: 10px 18px calc(18px + var(--safe-b)); background: var(--paper); }
+@media print { #printArea sup, #printArea h3, #printArea .placeLine, #printArea .muted { color: #000 !important; opacity: 1; } }

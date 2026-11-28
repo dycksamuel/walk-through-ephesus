@@ -18,13 +18,13 @@ export function createStory(game, content) {
   const state = {
     found: new Set((Array.isArray(save.found) ? save.found : []).filter((id) => byId[id])),
     riotSeen: !!save.riotSeen, epilogue: !!save.epilogue, invited: !!save.invited,
-    leader: !!save.leader || game.params.has('leader'), bigText: !!save.bigText, sound: save.sound !== false,
+    leader: !!save.leader || game.params.has('leader'), leaderSaved: !!save.leader, bigText: !!save.bigText, sound: save.sound !== false,
     introShown: !!save.introShown, scrollHint: !!save.scrollHint,
   };
   function persist() {
     const d = game.loadSave();
     Object.assign(d, { found: [...state.found], riotSeen: state.riotSeen, epilogue: state.epilogue, invited: state.invited,
-      leader: state.leader, bigText: state.bigText, sound: state.sound, introShown: state.introShown, scrollHint: state.scrollHint });
+      leader: state.leaderSaved, bigText: state.bigText, sound: state.sound, introShown: state.introShown, scrollHint: state.scrollHint });
     game.writeSave(d);
   }
   // In Leader Mode everything counts as found, but the player's own progress is left untouched underneath.
@@ -42,7 +42,8 @@ export function createStory(game, content) {
     new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.28, depthWrite: false }), spots.length);
   scrolls.frustumCulled = halos.frustumCulled = false; scene.add(scrolls, halos);
   const m4 = new THREE.Matrix4(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-  const visible = (s) => (s.id === 'epilogue' ? epilogueOpen() && !state.epilogue : !state.found.has(s.id));
+  // in Leader Mode the scrolls are hidden, so a leader's clicks never change the player's own progress
+  const visible = (s) => !state.leader && (s.id === 'epilogue' ? state.riotSeen && !state.epilogue : !state.found.has(s.id));
 
   // each visible scroll is something the player can walk up to and pick up
   const targets = spots.map((s) => ({ x: s.x, z: s.z, y: s.y, range: 3.6, yOff: 1.15, label: text.pickUp, spot: s, open: () => collect(s) }));
@@ -69,7 +70,7 @@ export function createStory(game, content) {
   let openPanel = null, afterClose = null;
   function show(id) { openPanel = id; $(id).hidden = false; game.lock(); const sh = $(id).querySelector('.sheet'); if (sh) sh.scrollTop = 0; }
   function hide() { if (!openPanel) return; $(openPanel).hidden = true; openPanel = null; game.unlock(); const fn = afterClose; afterClose = null; if (fn) fn(); }
-  const countLine = () => text.fragmentCount.replace('{found}', state.found.size).replace('{total}', total);
+  const countLine = () => text.fragmentCount.replace('{found}', state.leader ? total : state.found.size).replace('{total}', total);
   function updateButtons() { $('journalBtn').textContent = `${text.journal} ${state.leader ? total : state.found.size}/${total}`; }
 
   // ---------- picking up a fragment ----------
@@ -149,7 +150,7 @@ export function createStory(game, content) {
   $('journalClose').textContent = text.close;
   $('journalClose').addEventListener('click', hide);
   $('journalBack').addEventListener('click', () => openJournal());
-  game.press($('journalBtn'), () => openJournal());
+  game.press($('journalBtn'), () => { if (!game.isLocked()) openJournal(); });
 
   // ---------- menu: settings, Leader Mode, About ----------
   function buildMenu() {
@@ -164,7 +165,7 @@ export function createStory(game, content) {
     row(text.largeText, state.bigText, text.on, text.off,
       (v) => { state.bigText = v; document.body.classList.toggle('bigText', v); persist(); });
     row(text.leaderMode, state.leader, text.on, text.off,
-      (v) => { state.leader = v; persist(); refreshTargets(); updateButtons(); });
+      (v) => { state.leader = state.leaderSaved = v; persist(); refreshTargets(); updateButtons(); });
     body.appendChild(el('p', 'small muted', text.leaderNote));
     const stack = el('div', 'stack');
     const btn = (label, cls, fn) => { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', fn); stack.appendChild(b); return b; };
@@ -183,14 +184,14 @@ export function createStory(game, content) {
     btn(text.about, 'secondary', () => { hide(); openJournal('aboutGame'); });
     btn(text.resetProgress, 'secondary', () => {
       stack.textContent = ''; stack.appendChild(el('p', null, text.resetConfirm));
-      btn(text.resetYes, 'primary', () => { clearSave(); window.location.href = window.location.pathname; });
+      btn(text.resetYes, 'primary', () => { game.resetting = true; clearSave(); window.location.href = window.location.pathname; });
       btn(text.resetNo, 'secondary', buildMenu);
     });
     body.appendChild(stack);
   }
   $('menuBtn').textContent = text.menu; $('menuClose').textContent = text.close;
   $('menuClose').addEventListener('click', hide);
-  game.press($('menuBtn'), () => { buildMenu(); show('menuPanel'); });
+  game.press($('menuBtn'), () => { if (!game.isLocked()) { buildMenu(); show('menuPanel'); } });
 
   // tapping the dimmed area outside a panel closes it; Escape too
   for (const id of ['foundPanel', 'invitePanel', 'journalPanel', 'menuPanel']) {
@@ -265,7 +266,8 @@ export function createStory(game, content) {
     document.body.classList.remove('riot'); $('riotBar').hidden = true; $('riotChant').hidden = true; crowd.show(false);
     if (paul) { paul.mesh.position.set(paul.x, paul.y, paul.z); }
     game.setScene(false); game.teleport(-72, 3, 88);   // back out on the street, looking up at the theatre
-    const first = !state.riotSeen; state.riotSeen = true; persist(); refreshTargets(); updateButtons();
+    // a leader replaying the scene for a group does not count as the player having seen it
+    const first = !state.riotSeen && !state.leader; if (!state.leader) state.riotSeen = true; persist(); refreshTargets(); updateButtons();
     if (first && !state.epilogue) game.showHint(text.epilogueInvite);
   }
   $('riotNext').addEventListener('click', nextStep);
@@ -287,6 +289,6 @@ export function createStory(game, content) {
   return {
     state, startRiot, endRiot, nextStep, openJournal, collect: (id) => { const s = spots.find((x) => x.id === id); if (s) collect(s); return !!s; },
     spots, isRiot: () => riotOn, closePanel: hide,
-    setLeader(v) { state.leader = v; persist(); refreshTargets(); updateButtons(); },
+    setLeader(v) { state.leader = state.leaderSaved = v; persist(); refreshTargets(); updateButtons(); },
   };
 }

@@ -395,7 +395,7 @@ async function boot() {
     if (saveTimer > 3 && !panelOpen && !game.sceneOn) { saveTimer = 0; savePosition(); }
   }
   function savePosition() {
-    if (!$('startPanel').hidden || game.sceneOn) return;
+    if (!$('startPanel').hidden || game.sceneOn || game.resetting) return;   // (not while progress is being erased)
     const data = loadSave(); data.pos = { x: +player.x.toFixed(1), z: +player.z.toFixed(1), face: Math.round(player.face) };
     writeSave(data);
   }
