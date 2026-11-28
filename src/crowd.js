@@ -134,7 +134,7 @@ export function createRiotCrowd(scene) {
           if (s.wx === undefined) crowd.place(i, 0, -50, 0, 0, 1);
           else crowd.place(i, s.wx + sway * 0.5, s.wy + hop, s.wz, 270 + turn, s.size);
         } else if (layout === 'rush') {            // hurrying east along Harbor Street toward the theatre
-          const x = -96 + ((s.along * 70 + t * 4.5) % 70), z = s.lane * (x > -46 ? 1 : 0.6);
+          const x = -100 + ((s.along * 72 + t * 4.5) % 72), z = s.lane * 0.55;
           crowd.place(i, x, terrainAt(x, z) + hop * 0.6, z, 90 + turn * 0.4, s.size);
         } else if (i === 0 && speaker) {           // the one man on the stage, trying to be heard
           crowd.place(i, -18.9, 2.3, 0, 90, 1.05);

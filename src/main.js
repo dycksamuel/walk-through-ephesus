@@ -31,7 +31,7 @@ async function boot() {
   $('subtitle').textContent = text.subtitle;
   $('intro').textContent = text.intro;
   $('how').textContent = touchDevice ? text.howTouch : text.howKeys;
-  $('phaseNote').textContent = text.phaseNote;
+  $('phaseNote').textContent = text.phaseNote || ''; $('phaseNote').hidden = !text.phaseNote;
   $('startBtn').textContent = text.loading;
   $('mapTitle').textContent = text.mapTitle;
   $('mapNote').textContent = text.mapNote;

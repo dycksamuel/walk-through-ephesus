@@ -212,7 +212,7 @@ export function createStory(game, content) {
   // where you stand, which way you look, and how worked up the crowd is, for each kind of step
   const STAGING = {
     workshop: { at: [-117, 62.8, 270], energy: [0.15, 0.35, 0.85], layout: 'workshop', pitch: -9 },
-    rush: { at: [-40, 15, 285], energy: [0.9], layout: 'rush', pitch: -9 },
+    rush: { at: [-106, 3, 88], energy: [0.9], layout: 'rush', pitch: -4 },
     outside: { at: [-49.5, -10, 92], energy: [0.55], layout: 'theatre', paul: true, pitch: -9 },
     confusion: { at: [14, 0, 270], energy: [0.9], layout: 'theatre', pitch: -14 },
     alexander: { at: [14, 0, 270], energy: [0.85], layout: 'theatre', pitch: -14, speaker: true },
@@ -264,7 +264,7 @@ export function createStory(game, content) {
     riotOn = false; energy = targetEnergy = 0; game.riotLevel = 0; audio.chant(false);
     document.body.classList.remove('riot'); $('riotBar').hidden = true; $('riotChant').hidden = true; crowd.show(false);
     if (paul) { paul.mesh.position.set(paul.x, paul.y, paul.z); }
-    game.setScene(false); game.teleport(-40, 4, 90);
+    game.setScene(false); game.teleport(-72, 3, 88);   // back out on the street, looking up at the theatre
     const first = !state.riotSeen; state.riotSeen = true; persist(); refreshTargets(); updateButtons();
     if (first && !state.epilogue) game.showHint(text.epilogueInvite);
   }
