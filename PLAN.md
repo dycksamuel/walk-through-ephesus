@@ -2,7 +2,7 @@
 
 An explorable, low-poly 3D Ephesus as it stood during Paul's stay (Acts 19–20, about AD 53–55), for a senior youth group studying Ephesians.
 
-**Status: approved. Phase 1 (walkable layout) is built.**
+**Status: all five phases built.** See README.md for how to play, use Leader Mode and edit the text.
 The historian has reviewed this plan and its corrections are folded in. Full findings, sources, and the list of things it could not verify are in `docs/history-notes.md`.
 
 A note on dates: Paul's stay is usually put at about AD 52–55. The emperor Claudius died in October 54, so by the time of the riot Nero was emperor.

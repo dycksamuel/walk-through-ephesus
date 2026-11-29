@@ -18,13 +18,13 @@ export function createStory(game, content) {
   const state = {
     found: new Set((Array.isArray(save.found) ? save.found : []).filter((id) => byId[id])),
     riotSeen: !!save.riotSeen, epilogue: !!save.epilogue, invited: !!save.invited,
-    leader: !!save.leader || game.params.has('leader'), bigText: !!save.bigText, sound: save.sound !== false,
+    leader: !!save.leader || game.params.has('leader'), leaderSaved: !!save.leader, bigText: !!save.bigText, sound: save.sound !== false,
     introShown: !!save.introShown, scrollHint: !!save.scrollHint,
   };
   function persist() {
     const d = game.loadSave();
     Object.assign(d, { found: [...state.found], riotSeen: state.riotSeen, epilogue: state.epilogue, invited: state.invited,
-      leader: state.leader, bigText: state.bigText, sound: state.sound, introShown: state.introShown, scrollHint: state.scrollHint });
+      leader: state.leaderSaved, bigText: state.bigText, sound: state.sound, introShown: state.introShown, scrollHint: state.scrollHint });
     game.writeSave(d);
   }
   // In Leader Mode everything counts as found, but the player's own progress is left untouched underneath.
@@ -42,7 +42,8 @@ export function createStory(game, content) {
     new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.28, depthWrite: false }), spots.length);
   scrolls.frustumCulled = halos.frustumCulled = false; scene.add(scrolls, halos);
   const m4 = new THREE.Matrix4(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-  const visible = (s) => (s.id === 'epilogue' ? epilogueOpen() && !state.epilogue : !state.found.has(s.id));
+  // in Leader Mode the scrolls are hidden, so a leader's clicks never change the player's own progress
+  const visible = (s) => !state.leader && (s.id === 'epilogue' ? state.riotSeen && !state.epilogue : !state.found.has(s.id));
 
   // each visible scroll is something the player can walk up to and pick up
   const targets = spots.map((s) => ({ x: s.x, z: s.z, y: s.y, range: 3.6, yOff: 1.15, label: text.pickUp, spot: s, open: () => collect(s) }));
@@ -67,9 +68,9 @@ export function createStory(game, content) {
 
   // ---------- small helpers for panels ----------
   let openPanel = null, afterClose = null;
-  function show(id) { openPanel = id; $(id).hidden = false; game.lock(); const sh = $(id).querySelector('.sheet'); if (sh) sh.scrollTop = 0; }
+  function show(id) { game.guardClicks(); openPanel = id; $(id).hidden = false; game.lock(); const sh = $(id).querySelector('.sheet'); if (sh) sh.scrollTop = 0; }
   function hide() { if (!openPanel) return; $(openPanel).hidden = true; openPanel = null; game.unlock(); const fn = afterClose; afterClose = null; if (fn) fn(); }
-  const countLine = () => text.fragmentCount.replace('{found}', state.found.size).replace('{total}', total);
+  const countLine = () => text.fragmentCount.replace('{found}', state.leader ? total : state.found.size).replace('{total}', total);
   function updateButtons() { $('journalBtn').textContent = `${text.journal} ${state.leader ? total : state.found.size}/${total}`; }
 
   // ---------- picking up a fragment ----------
@@ -149,7 +150,7 @@ export function createStory(game, content) {
   $('journalClose').textContent = text.close;
   $('journalClose').addEventListener('click', hide);
   $('journalBack').addEventListener('click', () => openJournal());
-  game.press($('journalBtn'), () => openJournal());
+  game.press($('journalBtn'), () => { if (!game.isLocked()) openJournal(); });
 
   // ---------- menu: settings, Leader Mode, About ----------
   function buildMenu() {
@@ -164,7 +165,7 @@ export function createStory(game, content) {
     row(text.largeText, state.bigText, text.on, text.off,
       (v) => { state.bigText = v; document.body.classList.toggle('bigText', v); persist(); });
     row(text.leaderMode, state.leader, text.on, text.off,
-      (v) => { state.leader = v; persist(); refreshTargets(); updateButtons(); });
+      (v) => { state.leader = state.leaderSaved = v; persist(); refreshTargets(); updateButtons(); });
     body.appendChild(el('p', 'small muted', text.leaderNote));
     const stack = el('div', 'stack');
     const btn = (label, cls, fn) => { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', fn); stack.appendChild(b); return b; };
@@ -183,21 +184,17 @@ export function createStory(game, content) {
     btn(text.about, 'secondary', () => { hide(); openJournal('aboutGame'); });
     btn(text.resetProgress, 'secondary', () => {
       stack.textContent = ''; stack.appendChild(el('p', null, text.resetConfirm));
-      btn(text.resetYes, 'primary', () => { clearSave(); window.location.href = window.location.pathname; });
+      btn(text.resetYes, 'primary', () => { game.resetting = true; clearSave(); window.location.href = window.location.pathname; });
       btn(text.resetNo, 'secondary', buildMenu);
     });
     body.appendChild(stack);
   }
   $('menuBtn').textContent = text.menu; $('menuClose').textContent = text.close;
   $('menuClose').addEventListener('click', hide);
-  game.press($('menuBtn'), () => { buildMenu(); show('menuPanel'); });
+  game.press($('menuBtn'), () => { if (!game.isLocked()) { buildMenu(); show('menuPanel'); } });
 
   // tapping the dimmed area outside a panel closes it; Escape too
-  for (const id of ['foundPanel', 'invitePanel', 'journalPanel', 'menuPanel']) {
-    let openedAt = 0;
-    new MutationObserver(() => { if (!$(id).hidden) openedAt = performance.now(); }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
-    $(id).addEventListener('click', (e) => { if (e.target === $(id) && performance.now() - openedAt > 450) hide(); });
-  }
+  for (const id of ['foundPanel', 'invitePanel', 'journalPanel', 'menuPanel']) game.closeOnBackdrop($(id), hide);
   game.keyHook = (e) => {
     if (riotOn) { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'ArrowRight') { e.preventDefault(); nextStep(); } return true; }
     if (openPanel) { if (e.code === 'Escape') hide(); return true; }
@@ -212,7 +209,7 @@ export function createStory(game, content) {
   // where you stand, which way you look, and how worked up the crowd is, for each kind of step
   const STAGING = {
     workshop: { at: [-117, 62.8, 270], energy: [0.15, 0.35, 0.85], layout: 'workshop', pitch: -9 },
-    rush: { at: [-40, 15, 285], energy: [0.9], layout: 'rush', pitch: -9 },
+    rush: { at: [-106, 3, 88], energy: [0.9], layout: 'rush', pitch: -4 },
     outside: { at: [-49.5, -10, 92], energy: [0.55], layout: 'theatre', paul: true, pitch: -9 },
     confusion: { at: [14, 0, 270], energy: [0.9], layout: 'theatre', pitch: -14 },
     alexander: { at: [14, 0, 270], energy: [0.85], layout: 'theatre', pitch: -14, speaker: true },
@@ -224,7 +221,9 @@ export function createStory(game, content) {
     // how many steps of this same scene came before this one (the crowd's mood shifts within a scene)
     let k = 0; for (let i = stepIndex - 1; i >= 0 && riot.steps[i].scene === step.scene; i--) k++;
     targetEnergy = st.energy[Math.min(k, st.energy.length - 1)];
-    if (k === 0) { game.teleport(st.at[0], st.at[1], st.at[2]); player.pitch = st.pitch || 0; }
+    // on an upright phone the text panel covers the lower half of the screen, so look further down at the crowd
+    const portrait = window.innerHeight > window.innerWidth;
+    if (k === 0) { game.teleport(st.at[0], st.at[1], st.at[2]); player.pitch = (st.pitch || 0) - (portrait ? (st.layout === 'theatre' ? 16 : 7) : 0); }
     crowd.setLayout(st.layout, !!st.speaker);
     const chanting = !!st.chant || (step.scene === 'workshop' && k === 2) || step.scene === 'alexander';
     audio.chant(chanting);
@@ -245,7 +244,8 @@ export function createStory(game, content) {
     stepIndex++;
     if (stepIndex < riot.steps.length) { showStep(); return; }
     if (stepIndex === riot.steps.length) {   // the closing words
-      targetEnergy = 0; audio.chant(false); $('riotChant').hidden = true;
+      targetEnergy = 0; audio.chant(false); $('riotChant').hidden = true; crowd.show(false);   // the theatre empties
+      $('riotTitle').textContent = riot.title;
       $('riotNarration').textContent = riot.closing; $('riotNarration').hidden = false;
       $('riotVerses').hidden = true; $('riotRef').hidden = true; $('riotNext').textContent = text.keepWalking; $('riotSkip').hidden = true;
       return;
@@ -264,8 +264,9 @@ export function createStory(game, content) {
     riotOn = false; energy = targetEnergy = 0; game.riotLevel = 0; audio.chant(false);
     document.body.classList.remove('riot'); $('riotBar').hidden = true; $('riotChant').hidden = true; crowd.show(false);
     if (paul) { paul.mesh.position.set(paul.x, paul.y, paul.z); }
-    game.setScene(false); game.teleport(-40, 4, 90);
-    const first = !state.riotSeen; state.riotSeen = true; persist(); refreshTargets(); updateButtons();
+    game.setScene(false); game.teleport(-72, 3, 88);   // back out on the street, looking up at the theatre
+    // a leader replaying the scene for a group does not count as the player having seen it
+    const first = !state.riotSeen && !state.leader; if (!state.leader) state.riotSeen = true; persist(); refreshTargets(); updateButtons();
     if (first && !state.epilogue) game.showHint(text.epilogueInvite);
   }
   $('riotNext').addEventListener('click', nextStep);
@@ -287,6 +288,6 @@ export function createStory(game, content) {
   return {
     state, startRiot, endRiot, nextStep, openJournal, collect: (id) => { const s = spots.find((x) => x.id === id); if (s) collect(s); return !!s; },
     spots, isRiot: () => riotOn, closePanel: hide,
-    setLeader(v) { state.leader = v; persist(); refreshTargets(); updateButtons(); },
+    setLeader(v) { state.leader = state.leaderSaved = v; persist(); refreshTargets(); updateButtons(); },
   };
 }

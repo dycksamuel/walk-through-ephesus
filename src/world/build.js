@@ -1,13 +1,14 @@
 // Turns the city plan (layout.js) into 3D shapes and a list of solid obstacles.
 // Everything static is merged into a handful of meshes so phones can draw it quickly.
 import * as THREE from '../../vendor/three.module.min.js';
+import { L, GROUND, surfaceMaterial } from './materials.js';
 import {
   WORLD, WALK, SEA_X, GRID, PADS, STREETS, STRUCTURES, HOUSE_BLOCKS, WALLS, THEATRE, PROPS, terrainAt, heightAt,
 } from './layout.js';
 
 export const PALETTE = {
-  grass: 0xb5b075, scrub: 0x8d9a5e, rock: 0xa39a86, sand: 0xd8c9a0,
-  stone: 0xcfc6b4, dirt: 0xc2a878, marble: 0xece6d8, plaster: 0xe4d3b0, ochre: 0xd9a55c,
+  grass: 0x9f9a66, scrub: 0x7f8a58, street: 0xa89f8e, rock: 0xa39a86, sand: 0xd8c9a0,
+  stone: 0xc4b9a5, dirt: 0xc2a878, marble: 0xece6d8, plaster: 0xe4d3b0, ochre: 0xd9a55c,
   roof: 0xb5603c, roofDark: 0x9c5236, wood: 0x7a5636, darkWood: 0x4f3a28, wall: 0xb8ad98,
   sail: 0xe9dfc6, water: 0x3f7f9e, seat: 0xd9d2c2, shade: 0x8a7a66, awning: 0xa8473a,
   door: 0x4a3524, window: 0x3a2e26, bronze: 0x8a6a3a, silver: 0xc9ccd2, clay: 0xb9683f,
@@ -25,47 +26,84 @@ function rng(seed) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-const unit = (g) => (g.index ? g.toNonIndexed() : g).getAttribute('position').array;
+// Unit shapes, each with positions and (where the shape is curved) smooth normals, so columns,
+// heads and treetops look rounded instead of faceted.
+const unit = (g) => {
+  const ng = g.index ? g.toNonIndexed() : g;
+  return { p: ng.getAttribute('position').array, n: ng.getAttribute('normal') ? ng.getAttribute('normal').array : null };
+};
 const UNIT = {
   box: unit(new THREE.BoxGeometry(1, 1, 1)),
-  cyl: unit(new THREE.CylinderGeometry(1, 1, 1, 8, 1, false)),
-  col: unit(new THREE.CylinderGeometry(0.85, 1, 1, 7, 1, true)),
+  cyl: unit(new THREE.CylinderGeometry(1, 1, 1, 12, 1, false)),
+  col: unit(new THREE.CylinderGeometry(0.86, 1, 1, 16, 1, true)),          // a column shaft, slightly tapering
   cone4: unit(new THREE.CylinderGeometry(0, 1, 1, 4, 1, false)),
-  cone8: unit(new THREE.CylinderGeometry(0, 1, 1, 7, 1, false)),
+  cone8: unit(new THREE.CylinderGeometry(0, 1, 1, 12, 2, false)),
   oct: unit(new THREE.CylinderGeometry(1, 1, 1, 8, 1, false)),
-  blob: unit(new THREE.IcosahedronGeometry(1, 0)),
-  prism: new Float32Array([
+  blob: unit(new THREE.IcosahedronGeometry(1, 2)),
+  torus: unit(new THREE.TorusGeometry(1, 0.32, 5, 14).rotateX(Math.PI / 2)),   // ring mouldings on column bases and tops
+  capsule: unit(new THREE.CapsuleGeometry(0.5, 1, 3, 10)),
+  capLo: unit(new THREE.CapsuleGeometry(0.5, 1, 1, 6)),          // cheaper versions for background crowds
+  blobLo: unit(new THREE.IcosahedronGeometry(1, 1)),   // rounded limbs: 2 units tall, base at the bottom
+  cylz: unit(new THREE.CylinderGeometry(1, 1, 1, 10, 1, false).rotateX(Math.PI / 2)),   // a roll lying along north-south (column scrolls)
+  prism: { p: new Float32Array([
     -.5, 0, .5, .5, 0, .5, .5, 1, 0, -.5, 0, .5, .5, 1, 0, -.5, 1, 0,
     .5, 0, -.5, -.5, 0, -.5, -.5, 1, 0, .5, 0, -.5, -.5, 1, 0, .5, 1, 0,
     -.5, 0, -.5, -.5, 0, .5, -.5, 1, 0, .5, 0, .5, .5, 0, -.5, .5, 1, 0,
-  ]),
+  ]), n: null },
 };
+UNIT.cyl.n = null; UNIT.oct.n = null; UNIT.cone4.n = null; UNIT.box.n = null;   // keep these crisp-edged
+
+// Which photo goes on which colour (see materials.js). Colours not listed stay plain.
+let LAYER_OF = {};
+export function setLayerTable(t) { LAYER_OF = t; }
 
 export class Builder {
-  constructor() { this.pos = []; this.col = []; this.c = new THREE.Color(); }
+  constructor() { this.pos = []; this.col = []; this.nor = []; this.lay = []; this.c = new THREE.Color(); }
+  _flat(start) {   // flat normals for the triangles added since 'start'
+    const P = this.pos;
+    for (let i = start; i < P.length; i += 9) {
+      const ax = P[i + 3] - P[i], ay = P[i + 4] - P[i + 1], az = P[i + 5] - P[i + 2];
+      const bx = P[i + 6] - P[i], by = P[i + 7] - P[i + 1], bz = P[i + 8] - P[i + 2];
+      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      this.nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    }
+  }
   // Add a unit shape scaled to (sx,sy,sz), turned by rot (radians), with its base centre at (x,y,z).
-  add(shape, x, y, z, sx, sy, sz, rot, color) {
-    const src = UNIT[shape], cs = Math.cos(rot || 0), sn = Math.sin(rot || 0);
-    const yOff = shape === 'prism' ? 0 : (shape === 'blob' ? 1 : 0.5);
+  // layer: which photo to lay over it (leave out to choose by colour; -1 for none).
+  add(shape, x, y, z, sx, sy, sz, rot, color, layer) {
+    const { p: src, n: nrm } = UNIT[shape], cs = Math.cos(rot || 0), sn = Math.sin(rot || 0);
+    const yOff = (shape === 'prism' || shape === 'cylz') ? 0 : ((shape === 'blob' || shape === 'capsule' || shape === 'blobLo' || shape === 'capLo') ? 1 : (shape === 'torus' ? 0.32 : 0.5));
+    const lay = layer === undefined ? (LAYER_OF[color] ?? -1) : layer, start = this.pos.length;
     this.c.set(color);
     for (let i = 0; i < src.length; i += 3) {
       const px = src[i] * sx, py = (src[i + 1] + yOff) * sy, pz = src[i + 2] * sz;
       this.pos.push(x + px * cs + pz * sn, y + py, z - px * sn + pz * cs);
       this.col.push(this.c.r, this.c.g, this.c.b);
+      this.lay.push(lay);
+      if (nrm) {
+        let nx = nrm[i] / sx, ny = nrm[i + 1] / sy, nz = nrm[i + 2] / sz; const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        this.nor.push(nx * cs + nz * sn, ny, -nx * sn + nz * cs);
+      }
     }
+    if (!nrm) this._flat(start);
   }
-  box(x, y, z, w, h, d, rot, color) { this.add('box', x, y, z, w, h, d, rot, color); }
-  quad(a, b, c, d, color) {
+  box(x, y, z, w, h, d, rot, color, layer) { this.add('box', x, y, z, w, h, d, rot, color, layer); }
+  quad(a, b, c, d, color, layer) {
+    const lay = layer === undefined ? (LAYER_OF[color] ?? -1) : layer, start = this.pos.length;
     this.c.set(color);
-    for (const p of [a, b, c, a, c, d]) { this.pos.push(p[0], p[1], p[2]); this.col.push(this.c.r, this.c.g, this.c.b); }
+    for (const p of [a, b, c, a, c, d]) { this.pos.push(p[0], p[1], p[2]); this.col.push(this.c.r, this.c.g, this.c.b); this.lay.push(lay); }
+    this._flat(start);
   }
   mesh(material) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeVertexNormals();
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('layer', new THREE.Float32BufferAttribute(this.lay, 1));
     g.computeBoundingSphere();
-    return new THREE.Mesh(g, material);
+    return new THREE.Mesh(g, material || new THREE.MeshLambertMaterial({ vertexColors: true }));
   }
 }
 
@@ -73,14 +111,20 @@ const rad = (deg) => (deg || 0) * Math.PI / 180;
 // Which way a side faces: n = north (-z), s = south (+z), e = east (+x), w = west (-x).
 const SIDE = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
 
-export function buildWorld(scene) {
+export function buildWorld(scene, surfaces) {
   const colliders = [];   // solid rectangles: {x, z, hw, hd, rot}
   const solid = (x, z, w, d, rot) => colliders.push({ x, z, hw: w / 2, hd: d / 2, rot: rot || 0 });
 
-  const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const decalMat = new THREE.MeshLambertMaterial({
-    vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
+  // which photo goes with which colour
+  const T = {};
+  for (const c of [PALETTE.marble, PALETTE.seat]) T[c] = L.slabs;
+  for (const c of [PALETTE.stone, PALETTE.wall]) T[c] = L.ashlar;
+  for (const c of [PALETTE.plaster, PALETTE.ochre, ...HOUSE_COLORS]) T[c] = L.plaster;
+  for (const c of [PALETTE.roof, PALETTE.roofDark]) T[c] = L.roof;
+  for (const c of [PALETTE.wood, PALETTE.darkWood, PALETTE.door, PALETTE.trunk]) T[c] = L.wood;
+  setLayerTable(T);
+  const lit = surfaceMaterial(surfaces);
+  const decalMat = surfaceMaterial(surfaces, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   // ---------- sky ----------
   const skyGeo = new THREE.SphereGeometry(850, 20, 10);
@@ -126,13 +170,15 @@ export function buildWorld(scene) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('layer', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(GROUND), 1));
     g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, lit));
+    const ground = new THREE.Mesh(g, lit); ground.receiveShadow = true;
+    scene.add(ground);
 
     // far beyond the walkable area: sea to the west, hazy land everywhere else
     const far = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), new THREE.MeshLambertMaterial({ color: PALETTE.grass }));
     far.rotation.x = -Math.PI / 2; far.position.set(0, -1.2, 0); scene.add(far);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(2500, 5000), new THREE.MeshLambertMaterial({ color: PALETTE.water }));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(2500, 5000), new THREE.MeshPhongMaterial({ color: PALETTE.water, specular: 0x8899aa, shininess: 70 }));
     water.rotation.x = -Math.PI / 2; water.position.set(SEA_X + 8 - 1250, 0, 0);
     scene.add(water);
   }
@@ -149,10 +195,10 @@ export function buildWorld(scene) {
   for (const p of PADS) {
     if (!p.surface) continue;
     const y = p.y + 0.06;
-    decal.quad([p.x0, y, p.z1], [p.x1, y, p.z1], [p.x1, y, p.z0], [p.x0, y, p.z0], PALETTE[p.surface]);
+    decal.quad([p.x0, y, p.z1], [p.x1, y, p.z1], [p.x1, y, p.z0], [p.x0, y, p.z0], PALETTE[p.surface], { stone: L.slabs, marble: L.slabs, dirt: L.dirt }[p.surface] ?? -1);
   }
   STREETS.forEach((s, si) => {
-    const color = PALETTE[s.surface], hw = s.w / 2, lift = 0.1 + si * 0.012;
+    const color = s.surface === 'stone' ? PALETTE.street : PALETTE[s.surface], hw = s.w / 2, lift = 0.1 + si * 0.012, lay = s.surface === 'stone' ? L.paving : L.dirt;
     for (let i = 0; i < s.pts.length - 1; i++) {
       const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1];
       const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 2));
@@ -166,7 +212,7 @@ export function buildWorld(scene) {
       };
       for (let k = 0; k < n; k++) {
         const t0 = k / n, t1 = (k + 1) / n;
-        for (const sd of [-1, -0.5, 0, 0.5]) decal.quad(at(t0, sd), at(t0, sd + 0.5), at(t1, sd + 0.5), at(t1, sd), color);
+        for (const sd of [-1, -0.5, 0, 0.5]) decal.quad(at(t0, sd), at(t0, sd + 0.5), at(t1, sd + 0.5), at(t1, sd), color, lay);
       }
     }
   });
@@ -177,7 +223,7 @@ export function buildWorld(scene) {
   }
   disc(THEATRE.cx, THEATRE.cz, THEATRE.r0, THEATRE.baseY + 0.07, PALETTE.stone, 24);     // the orchestra floor
   disc(-98, 146, 3.2, 1.09, PALETTE.scorch, 12);                                          // where the scrolls burned
-  scene.add(decal.mesh(decalMat));
+  const decals = decal.mesh(decalMat); decals.receiveShadow = true; scene.add(decals);
 
   // ---------- buildings ----------
   const b = new Builder();
@@ -188,10 +234,15 @@ export function buildWorld(scene) {
     if (w >= d) b.add('prism', x, y, z, w + 0.8, Math.min(d * 0.28, 3), d + 0.8, rot, color);
     else b.add('prism', x, y, z, d + 0.8, Math.min(w * 0.28, 3), w + 0.8, rot + Math.PI / 2, color);
   };
-  const column = (x, y, z, r, h, color, base) => {
-    if (base) b.box(x, y, z, r * 2.6, r * 0.5, r * 2.6, 0, color);
-    b.add('col', x, y, z, r, h, r, 0, color);
-    b.box(x, y + h, z, r * 2.5, r * 0.5, r * 2.5, 0, color);
+  // An Ionic column: square plinth, rounded base moulding, tapering shaft, and a capital with
+  // a rounded collar, two scroll ends and a flat top slab.
+  const column = (x, y, z, r, h, color) => {
+    b.box(x, y, z, r * 2.5, r * 0.3, r * 2.5, 0, color);
+    b.add('torus', x, y + r * 0.3, z, r * 1.04, r * 0.7, r * 1.04, 0, color);
+    b.add('col', x, y + r * 0.7, z, r, h - r * 1.45, r, 0, color);
+    b.add('torus', x, y + h - r * 0.86, z, r * 0.93, r * 0.6, r * 0.93, 0, color);
+    for (const sx of [-1, 1]) b.add('cylz', x + sx * r * 0.98, y + h - r * 0.5, z, r * 0.36, r * 0.36, r * 2.2, 0, color);
+    b.box(x, y + h - r * 0.28, z, r * 2.6, r * 0.28, r * 2.6, 0, color);
     solid(x, z, r * 1.7, r * 1.7);
   };
   // A flat panel (door, window, sign) on one side of a rectangular building.
@@ -607,7 +658,7 @@ export function buildWorld(scene) {
     }
   }
 
-  scene.add(b.mesh(lit));
+  const city = b.mesh(lit); city.castShadow = city.receiveShadow = true; scene.add(city);
   return { colliders, sky, triangles: (b.pos.length + decal.pos.length) / 9 };
 }
 

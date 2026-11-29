@@ -10,16 +10,20 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10139
 // A crowd of simple figures. Each has a tinted body and an untinted head.
 export function makeCrowd(scene, count, seed = 1) {
   const body = new Builder(), head = new Builder();
-  body.add('col', 0, 0.3, 0, 0.24, 1.0, 0.17, 0, 0xffffff);
-  body.box(0, 1.2, 0, 0.46, 0.13, 0.2, 0, 0xffffff);
-  for (const sx of [-1, 1]) body.box(sx * 0.27, 0.74, 0, 0.09, 0.56, 0.1, 0, 0xf2f2f2);
-  for (const sx of [-1, 1]) head.box(sx * 0.09, 0, 0, 0.1, 0.34, 0.11, 0, 0xb9906c);
-  head.add('blob', 0, 1.38, 0, 0.12, 0.14, 0.125, 0, 0xd0a680);
-  head.box(0, 1.55, 0.03, 0.26, 0.11, 0.24, 0, 0x3a2e26);
+  // the tunic is tinted per person; the head, hair, arms and legs are shared
+  body.add('oct', 0, 0.36, 0, 0.24, 0.94, 0.17, 0, 0xffffff, -1);
+  body.add('blobLo', 0, 1.09, 0, 0.23, 0.23, 0.15, 0, 0xffffff, -1);
+  for (const sx of [-1, 1]) body.add('capLo', sx * 0.255, 0.99, 0, 0.124, 0.16, 0.124, 0, 0xf2f2f2, -1);
+  for (const sx of [-1, 1]) head.add('capLo', sx * 0.085, 0.05, 0, 0.1, 0.25, 0.1, 0, 0xb9906c, -1);
+  for (const sx of [-1, 1]) head.add('capLo', sx * 0.265, 0.66, -0.01, 0.088, 0.2, 0.088, 0, 0xc9a07c, -1);
+  head.add('capLo', 0, 1.36, 0, 0.1, 0.05, 0.1, 0, 0xc9a07c, -1);
+  head.add('blobLo', 0, 1.43, 0, 0.105, 0.125, 0.115, 0, 0xd0a680, -1);
+  head.add('blobLo', 0, 1.515, 0.02, 0.112, 0.105, 0.118, 0, 0x3a2e26, -1);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const bodies = new THREE.InstancedMesh(body.mesh(mat).geometry, mat, count);
   const heads = new THREE.InstancedMesh(head.mesh(mat).geometry, mat, count);
   bodies.frustumCulled = heads.frustumCulled = false;
+  bodies.castShadow = heads.castShadow = true;
   const r = rng(seed), c = new THREE.Color();
   for (let i = 0; i < count; i++) bodies.setColorAt(i, c.set(TUNICS[Math.floor(r() * TUNICS.length)]));
   scene.add(bodies, heads);
@@ -71,7 +75,7 @@ export function createAmbient(scene) {
   // ----- animals (they stay put) -----
   const ab = new Builder();
   for (const [kind, x, z, face] of ANIMALS) animal(ab, kind, x, z, face);
-  scene.add(ab.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const beasts = ab.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })); beasts.castShadow = true; scene.add(beasts);
 
   // ----- gulls wheeling over the harbour -----
   const wing = new THREE.BufferGeometry();
@@ -114,7 +118,7 @@ export function createRiotCrowd(scene) {
     else { const a = (r() - 0.5) * Math.PI * 0.9, rad = 13.4 + r() * 6.4; x = -10 + Math.cos(a) * rad; z = Math.sin(a) * rad; }
     const s = { tx: x, tz: z, ty: heightAt(x, z), phase: r() * 6.28, size: 0.9 + r() * 0.18, tface: 270 + (r() - 0.5) * 50, lane: (r() - 0.5) * 15, along: r() };
     if (i > 3 && i < 24) {   // workshop: a knot of craftsmen in front of Demetrius
-      const a = (r() - 0.5) * 2.3, rad = 2.2 + r() * 2.6; s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
+      const a = (r() < 0.5 ? -1 : 1) * (0.6 + r() * 0.75), rad = 2.2 + r() * 2.6;   // to either side, leaving a gap so he can be seen s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
     }
     spots.push(s);
   }
@@ -134,7 +138,7 @@ export function createRiotCrowd(scene) {
           if (s.wx === undefined) crowd.place(i, 0, -50, 0, 0, 1);
           else crowd.place(i, s.wx + sway * 0.5, s.wy + hop, s.wz, 270 + turn, s.size);
         } else if (layout === 'rush') {            // hurrying east along Harbor Street toward the theatre
-          const x = -96 + ((s.along * 70 + t * 4.5) % 70), z = s.lane * (x > -46 ? 1 : 0.6);
+          const x = -100 + ((s.along * 72 + t * 4.5) % 72), z = s.lane * 0.55;
           crowd.place(i, x, terrainAt(x, z) + hop * 0.6, z, 90 + turn * 0.4, s.size);
         } else if (i === 0 && speaker) {           // the one man on the stage, trying to be heard
           crowd.place(i, -18.9, 2.3, 0, 90, 1.05);
