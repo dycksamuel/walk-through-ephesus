@@ -2,41 +2,63 @@
 // People are drawn as many copies of one simple figure, which is very cheap for a phone to draw.
 import * as THREE from '../vendor/three.module.min.js';
 import { Builder } from './world/build.js';
+import { bodyGeometry, headGeometry, armGeometry, legGeometry, walkPose, SKIN, SHOULDER_X, SHOULDER_Y, HIP_X, HIP_Y } from './figures.js';
 import { ROUTES, STANDERS, ANIMALS, terrainAt, heightAt } from './world/layout.js';
 
 const TUNICS = [0xe4d3b0, 0xc9b089, 0xb89b6a, 0x8c6a4a, 0x9aa37a, 0x7f9aa8, 0xc98f6a, 0xd9c27a, 0xa87a6a, 0xdcd2c0, 0x8a8f6a, 0xb5a08a];
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
-// A crowd of simple figures. Each has a tinted body and an untinted head.
-export function makeCrowd(scene, count, seed = 1) {
-  const body = new Builder(), head = new Builder();
-  // the tunic is tinted per person; the head, hair, arms and legs are shared
-  body.add('oct', 0, 0.36, 0, 0.24, 0.94, 0.17, 0, 0xffffff, -1);
-  body.add('blobLo', 0, 1.09, 0, 0.23, 0.23, 0.15, 0, 0xffffff, -1);
-  for (const sx of [-1, 1]) body.add('capLo', sx * 0.255, 0.99, 0, 0.124, 0.16, 0.124, 0, 0xf2f2f2, -1);
-  for (const sx of [-1, 1]) head.add('capLo', sx * 0.085, 0.05, 0, 0.1, 0.25, 0.1, 0, 0xb9906c, -1);
-  for (const sx of [-1, 1]) head.add('capLo', sx * 0.265, 0.66, -0.01, 0.088, 0.2, 0.088, 0, 0xc9a07c, -1);
-  head.add('capLo', 0, 1.36, 0, 0.1, 0.05, 0.1, 0, 0xc9a07c, -1);
-  head.add('blobLo', 0, 1.43, 0, 0.105, 0.125, 0.115, 0, 0xd0a680, -1);
-  head.add('blobLo', 0, 1.515, 0.02, 0.112, 0.105, 0.118, 0, 0x3a2e26, -1);
+// A crowd: many people drawn as copies of a few shared parts (men and women; body, head, arms, legs).
+// Each person gets their own clothing colour, skin tone, position and walking pose.
+export function makeCrowd(scene, count, seed = 1, shadows = true) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const bodies = new THREE.InstancedMesh(body.mesh(mat).geometry, mat, count);
-  const heads = new THREE.InstancedMesh(head.mesh(mat).geometry, mat, count);
-  bodies.frustumCulled = heads.frustumCulled = false;
-  bodies.castShadow = heads.castShadow = true;
+  const kinds = [{ woman: false, hair: 0x3a2e26 }, { woman: true, hair: 0x2e2620 }, { woman: true, cloak: 0xffffff, hair: 0x2e2620 }];
   const r = rng(seed), c = new THREE.Color();
-  for (let i = 0; i < count; i++) bodies.setColorAt(i, c.set(TUNICS[Math.floor(r() * TUNICS.length)]));
-  scene.add(bodies, heads);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+  const who = Array.from({ length: count }, () => { const v = r(); return v < 0.6 ? 0 : (v < 0.8 ? 1 : 2); });
+  const meshes = [];
+  const parts = kinds.map((look, k) => {
+    // shared parts are drawn in white/neutral and tinted per person; skin is tinted by a skin tone
+    const n = who.filter((w) => w === k).length || 1;
+    const make = (geo) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; im.castShadow = shadows; scene.add(im); meshes.push(im); return im; };
+    return {
+      body: make(bodyGeometry({ ...look, tunic: 0xffffff, cloak: look.cloak && 0xeeeeee }, 0xffffff, false)),
+      head: make(headGeometry({ ...look, cloak: look.cloak && 0xe8e2d4 }, 0xffffff, false)),
+      armL: make(armGeometry(0xffffff, false)), armR: make(armGeometry(0xffffff, false)),
+      legL: make(legGeometry(look, 0xffffff, false)), legR: make(legGeometry(look, 0xffffff, false)),
+      used: 0,
+    };
+  });
+  // which instance of which kind each person is, and their colours
+  const slot = who.map((k) => ({ k, j: parts[k].used++ }));
+  slot.forEach(({ k, j }, i) => {
+    const P = parts[k], skin = c.set(SKIN[i % SKIN.length]).clone();
+    P.body.setColorAt(j, c.set(TUNICS[Math.floor(r() * TUNICS.length)]));
+    for (const m of [P.head, P.armL, P.armR, P.legL, P.legR]) m.setColorAt(j, skin);
+  });
+  const root = new THREE.Matrix4(), part = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
+  const rx = new THREE.Matrix4(), tr = new THREE.Matrix4();
+  const joint = (im, j, x, y, angle, side) => {
+    tr.makeTranslation(x, y, 0); rx.makeRotationX(angle);
+    if (side) rx.multiply(part.makeRotationZ(side));
+    im.setMatrixAt(j, part.multiplyMatrices(root, tr).multiply(rx));
+  };
+  const still = { legL: 0, legR: 0, armL: 0, armR: 0, bob: 0 };
   return {
     count,
-    place(i, x, y, z, faceDeg, scale = 1) {
+    // pose: { legL, legR, armL, armR, bob, raise } — see walkPose in figures.js
+    place(i, x, y, z, faceDeg, scale = 1, pose = still) {
+      const { k, j } = slot[i], P = parts[k], bob = pose.bob || 0, raise = pose.raise || 0;
       q.setFromAxisAngle(up, -faceDeg * Math.PI / 180);
-      m.compose(v.set(x, y, z), q, s.set(scale, scale, scale));
-      bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m);
+      root.compose(v.set(x, y, z), q, s.set(scale, scale, scale));
+      part.copy(root); tr.makeTranslation(0, bob, 0); part.multiply(tr);
+      P.body.setMatrixAt(j, part); P.head.setMatrixAt(j, part);
+      joint(P.armL, j, -SHOULDER_X - 0.01, SHOULDER_Y + bob, (pose.armL || 0) + raise, -0.06);
+      joint(P.armR, j, SHOULDER_X + 0.01, SHOULDER_Y + bob, (pose.armR || 0) + raise * 0.92, 0.06);
+      joint(P.legL, j, -HIP_X, HIP_Y + bob, pose.legL || 0);
+      joint(P.legR, j, HIP_X, HIP_Y + bob, pose.legR || 0);
     },
-    commit() { bodies.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; },
-    show(on) { bodies.visible = heads.visible = on; },
+    commit() { for (const m of meshes) m.instanceMatrix.needsUpdate = true; },
+    show(on) { for (const m of meshes) m.visible = on; },
   };
 }
 
@@ -70,7 +92,7 @@ export function createAmbient(scene) {
     for (let k = 0; k < n; k++) walkers.push({ segs, total, d: r() * total, dir: r() < 0.5 ? 1 : -1, speed: 1.1 + r() * 0.7, side: (r() - 0.5) * 3.4, phase: r() * 6, size: 0.92 + r() * 0.14 });
   });
   const crowd = makeCrowd(scene, walkers.length + STANDERS.length, 5);
-  STANDERS.forEach(([x, z, face], i) => crowd.place(walkers.length + i, x, terrainAt(x, z), z, face, 0.94 + (i % 4) * 0.03));
+  const standers = STANDERS.map(([x, z, face], i) => ({ x, z, face, y: terrainAt(x, z), size: 0.94 + (i % 4) * 0.03, k: r() * 6 }));
 
   // ----- animals (they stay put) -----
   const ab = new Builder();
@@ -93,7 +115,13 @@ export function createAmbient(scene) {
       const f = Math.min(1, (w.d - seg.at) / seg.len), ux = (seg.b[0] - seg.a[0]) / seg.len, uz = (seg.b[1] - seg.a[1]) / seg.len;
       const x = seg.a[0] + (seg.b[0] - seg.a[0]) * f - uz * w.side, z = seg.a[1] + (seg.b[1] - seg.a[1]) * f + ux * w.side;
       const face = Math.atan2(ux * w.dir, -uz * w.dir) * 180 / Math.PI;
-      crowd.place(i, x, terrainAt(x, z) + Math.abs(Math.sin(t * 7 * w.speed + w.phase)) * 0.04, z, face, w.size);
+      w.phase += w.speed * dt / 1.4 * Math.PI * 2;      // one full stride (two steps) every 1.4 m, so feet don't slide
+      crowd.place(i, x, terrainAt(x, z), z, face, w.size, walkPose(w.phase));
+    });
+    standers.forEach((p, i) => {
+      const k = t + p.k;
+      crowd.place(walkers.length + i, p.x, p.y, p.z, p.face + Math.sin(k * 0.3) * 8, p.size,
+        { bob: Math.sin(k * 1.6) * 0.006, armL: Math.sin(k * 0.9) * 0.06 + (i % 3 === 0 ? 0.3 + Math.sin(k * 2.1) * 0.2 : 0), armR: Math.sin(k * 0.8 + 1) * 0.06, legL: Math.sin(k * 0.3) * 0.04, legR: -Math.sin(k * 0.3) * 0.04 });
     });
     crowd.commit();
     for (let i = 0; i < 7; i++) {
@@ -110,7 +138,8 @@ export function createAmbient(scene) {
 // The crowd in the riot scene. It can be arranged three ways: gathered at the workshops,
 // streaming up the street, or packed into the theatre.
 export function createRiotCrowd(scene) {
-  const N = 230, crowd = makeCrowd(scene, N, 19), r = rng(4242), spots = [];
+  const N = 190, crowd = makeCrowd(scene, N, 19, false),   // (no shadows from this dense crowd: too costly for phones)
+    r = rng(4242), spots = [];
   for (let i = 0; i < N; i++) {
     // theatre: packed in the orchestra and on the lowest rows of seats, facing the stage (west)
     let x, z;
@@ -118,7 +147,9 @@ export function createRiotCrowd(scene) {
     else { const a = (r() - 0.5) * Math.PI * 0.9, rad = 13.4 + r() * 6.4; x = -10 + Math.cos(a) * rad; z = Math.sin(a) * rad; }
     const s = { tx: x, tz: z, ty: heightAt(x, z), phase: r() * 6.28, size: 0.9 + r() * 0.18, tface: 270 + (r() - 0.5) * 50, lane: (r() - 0.5) * 15, along: r() };
     if (i > 3 && i < 24) {   // workshop: a knot of craftsmen in front of Demetrius
-      const a = (r() < 0.5 ? -1 : 1) * (0.6 + r() * 0.75), rad = 2.2 + r() * 2.6;   // to either side, leaving a gap so he can be seen s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
+      // to either side of Demetrius, leaving a gap so he can be seen
+      const a = (r() < 0.5 ? -1 : 1) * (0.6 + r() * 0.75), rad = 2.2 + r() * 2.6;
+      s.wx = -127.3 + Math.cos(a) * rad + 1.2; s.wz = 62.8 + Math.sin(a) * rad; s.wy = terrainAt(s.wx, s.wz);
     }
     spots.push(s);
   }
@@ -132,20 +163,23 @@ export function createRiotCrowd(scene) {
     // energy 0 = standing quietly, 1 = shouting and jostling
     update(t, energy) {
       spots.forEach((s, i) => {
-        const hop = Math.max(0, Math.sin(t * (4 + energy * 5) + s.phase)) * 0.16 * energy;
+        const hop = Math.max(0, Math.sin(t * (4 + energy * 5) + s.phase)) * 0.12 * energy;
         const sway = Math.sin(t * 2.3 + s.phase) * 0.12 * energy, turn = Math.sin(t * 1.3 + s.phase) * 25 * energy;
+        // arms go up and pump in time with the shouting when the crowd is worked up
+        const lift = energy > 0.5 && (i % 3 !== 0) ? (energy - 0.3) * (2.1 + Math.sin(t * 6 + s.phase) * 0.5) : Math.sin(t * 1.1 + s.phase) * 0.05;
+        const stand = { bob: hop, raise: lift, armL: 0, armR: 0, legL: 0, legR: 0 };
         if (layout === 'workshop') {
-          if (s.wx === undefined) crowd.place(i, 0, -50, 0, 0, 1);
-          else crowd.place(i, s.wx + sway * 0.5, s.wy + hop, s.wz, 270 + turn, s.size);
+          if (s.wx === undefined) crowd.place(i, 0, -50, 0, 0, 0.001);
+          else crowd.place(i, s.wx + sway * 0.5, s.wy, s.wz, 270 + turn, s.size, { ...stand, raise: energy > 0.6 ? lift : 0.1 * Math.sin(t + s.phase) });
         } else if (layout === 'rush') {            // hurrying east along Harbor Street toward the theatre
           const x = -100 + ((s.along * 72 + t * 4.5) % 72), z = s.lane * 0.55;
-          crowd.place(i, x, terrainAt(x, z) + hop * 0.6, z, 90 + turn * 0.4, s.size);
+          crowd.place(i, x, terrainAt(x, z), z, 90 + turn * 0.3, s.size, walkPose(t * 14 + s.phase, 1.35));
         } else if (i === 0 && speaker) {           // the one man on the stage, trying to be heard
-          crowd.place(i, -18.9, 2.3, 0, 90, 1.05);
+          crowd.place(i, -18.9, 2.3, 0, 90, 1.05, { raise: 1.3 + Math.sin(t * 2) * 0.3 });
         } else if (i >= 1 && i <= 3 && layout === 'theatre' && !speaker && energy < 0.7) {
-          const f = friends[i - 1]; crowd.place(i, f[0], terrainAt(f[0], f[1]), f[1], f[2], 1);
+          const f = friends[i - 1]; crowd.place(i, f[0], terrainAt(f[0], f[1]), f[1], f[2], 1, { armL: 0.5, armR: 0.5 });
         } else {
-          crowd.place(i, s.tx + sway, s.ty + hop, s.tz + Math.cos(t * 1.9 + s.phase) * 0.08 * energy, s.tface + turn, s.size);
+          crowd.place(i, s.tx + sway, s.ty, s.tz + Math.cos(t * 1.9 + s.phase) * 0.08 * energy, s.tface + turn, s.size, stand);
         }
       });
       crowd.commit();
