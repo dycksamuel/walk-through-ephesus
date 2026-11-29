@@ -257,12 +257,12 @@ export function createStory(game, content) {
     riotOn = true; stepIndex = -1; back = { x: player.x, z: player.z, face: player.face };
     document.body.classList.add('riot'); game.setScene(true);
     $('riotNext').textContent = text.next; $('riotSkip').textContent = text.skip; $('riotSkip').hidden = false;
-    $('riotBar').hidden = false; crowd.show(true);
+    $('riotBar').hidden = false; crowd.show(true); game.ambient.show(false);   // the everyday crowd steps aside
     nextStep();
   }
   function endRiot() {
     riotOn = false; energy = targetEnergy = 0; game.riotLevel = 0; audio.chant(false);
-    document.body.classList.remove('riot'); $('riotBar').hidden = true; $('riotChant').hidden = true; crowd.show(false);
+    document.body.classList.remove('riot'); $('riotBar').hidden = true; $('riotChant').hidden = true; crowd.show(false); game.ambient.show(true);
     if (paul) { paul.mesh.position.set(paul.x, paul.y, paul.z); }
     game.setScene(false); game.teleport(-72, 3, 88);   // back out on the street, looking up at the theatre
     // a leader replaying the scene for a group does not count as the player having seen it
